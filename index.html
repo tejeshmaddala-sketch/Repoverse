@@ -1,0 +1,114 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Repoverse · Python explorer</title>
+<style>
+*{box-sizing:border-box}body{background:#0c1016;color:#e7edf6;font:14px Segoe UI, sans-serif;margin:0;--mint:#66e5bc;--line:#28313e;--dim:#9baabe}header,form,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding:20px 4%;border-bottom:1px solid var(--line)}b{font-size:21px;letter-spacing:-.7px}i,small{color:var(--mint);font:12px Consolas,monospace}i{font-size:24px}form{margin-left:auto}button,input{font:inherit;border:1px solid var(--line);border-radius:7px;padding:10px 14px;background:#171e29;color:inherit}input{background:#0c1016;width:min(330px,75vw)}button{cursor:pointer}button:hover,input:focus{border-color:var(--mint)}button:disabled{opacity:.5}form button[type=submit]{background:var(--mint);color:#09231e;font-weight:650}main{width:92%;max-width:1520px;margin:30px auto}h1{font-size:28px;margin:8px 0}p,summary{color:var(--dim);line-height:1.6}section{display:grid;grid-template-columns:240px 1fr;gap:16px;margin:22px 0}article,aside{background:#111720;border:1px solid var(--line);border-radius:12px;min-width:0;overflow:hidden}aside{padding:14px}aside input{width:100%}#list{height:410px;overflow:auto;margin-top:12px}#list button{display:block;width:100%;text-align:left;background:none;border-color:transparent;overflow-wrap:anywhere;padding:9px}#list button:hover,#list .active{background:#1b3534;color:var(--mint)}sub{display:block;font:11px Consolas;color:var(--dim);margin-top:4px}.bar{padding:14px 20px;border-bottom:1px solid var(--line)}.bar strong{margin-right:auto}#graph{background:radial-gradient(#283240 1px,transparent 1px) 0 0/20px 20px;overflow:auto}svg{display:block;width:100%;min-width:570px;height:345px}g{cursor:pointer}g:hover rect,g:focus rect{stroke:white}#impact,#summary{padding:14px 20px;color:var(--dim);overflow-wrap:anywhere;line-height:1.7}#impact{border-top:1px solid var(--line)}pre{overflow:auto;max-height:475px;margin:0;padding:16px 20px;background:#0b1018;color:#c5d8ee;font:13px/1.65 Consolas,monospace}pre span{color:#7589a4;user-select:none}#status{color:#ffc18c}summary{cursor:pointer}details{margin:12px 0}#path{overflow-wrap:anywhere}select{color:inherit;background:#171e29;border:1px solid var(--line);padding:8px;max-width:100%}@media(max-width:800px){section{grid-template-columns:1fr}#list{height:140px}form{margin:0}}
+</style>
+<header><i>◈</i><b>Repoverse</b><form id="load"><input aria-label="GitHub repository" id="url" placeholder="owner/repository or GitHub URL" required><button type="submit">Analyze →</button><button type="button" id="demo">Demo</button></form></header>
+<main><small>PYTHON  /  CODE EXPLORER</small><h1 id="title">Opening workspace…</h1><p id="stats"></p><div role="status" id="status"></div>
+<section><aside><input id="search" aria-label="Search files and symbols" placeholder="Find files or symbols…"><button hidden id="semantic">Semantic search</button><div id="list"></div></aside>
+<article><div class="bar"><strong>Dependency map</strong><small>IMPORTERS → FILE → IMPORTS</small></div><div id="graph"></div><div id="impact"></div></article></section>
+<article><div class="bar"><strong id="path"></strong><select aria-label="Select symbol" id="symbol"></select><button id="ai" hidden>Explain with local AI</button></div><div id="summary"></div><pre id="source"></pre></article>
+<details><summary>Scope & privacy</summary><p>Static Python imports only. Dynamic imports and ambiguous names may be missed. Impact shows potential downstream dependencies, not runtime behavior. GitHub downloads are limited to 12 MB, 100 Python files and 2 MB of source. No repository code is executed. Optional AI requires a local Ollama model. Semantic search uses the first 80 symbols. Verify generated answers against the source.</p></details></main>
+<script>
+const $=id=>document.getElementById(id), put=(id,text)=>$(id).textContent=text
+let nodes=[],current,reverse,excerpt,version=0
+async function api(route,data={}){
+ let res=await fetch('/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ let result=await res.json()
+ if(result.error)throw Error(result.error)
+ return result
+}
+async function load(url){
+ const v=++version
+ put('status','Analyzing source…')
+ try{
+ let data=await api(url?'scan':'demo',{url})
+ if(v!==version)return
+ nodes=data.nodes
+ reverse=new Map(nodes.map(n=>[n.path,[]]))
+ nodes.forEach(n=>n.deps.forEach(d=>reverse.get(d).push(n.path)))
+ put('title',data.slug)
+ put('stats',nodes.length+' files   ·   '+nodes.reduce((s,n)=>s+n.symbols.length,0)+' symbols   ·   '+nodes.reduce((s,n)=>s+n.deps.length,0)+' internal imports   ·   '+data.skipped+' skipped   ·   '+nodes.filter(n=>n.error).length+' parse errors')
+ $('search').value=''
+ $('ai').hidden=$('semantic').hidden=!data.ai
+ put('status','')
+ choose([...nodes].sort((a,b)=>b.deps.length+reverse.get(b.path).length-a.deps.length-reverse.get(a.path).length)[0])
+ }catch(e){if(v===version)put('status',e.message)}
+}
+function entry(n,s){
+ let b=document.createElement('button'),label=document.createElement('sub')
+ b.textContent=s?s.name:n.name
+ label.textContent=s?n.path+':'+s.start:n.path
+ b.append(label);b.className=n===current?'active':''
+ b.onclick=()=>{choose(n,s);if(s)$('path').scrollIntoView({block:'center'})}
+ $('list').append(b)
+}
+function list(){
+ let q=$('search').value.trim().toLowerCase()
+ put('list','')
+ for(let n of nodes){
+ if(n.path.toLowerCase().includes(q))entry(n)
+ if(q)for(let s of n.symbols)if(s.name.toLowerCase().includes(q))entry(n,s)
+ }
+ if(!$('list').childElementCount)put('list','No matches')
+}
+function choose(n,s){
+ current=n;list()
+ $('symbol').replaceChildren(new Option('Full file','-1'),...n.symbols.map((a,i)=>new Option(a.name+' · L'+a.start,i)))
+ $('symbol').value=n.symbols.indexOf(s)
+ show()
+ let left=reverse.get(n.path),right=n.deps,seen=new Set([n.path])
+ for(let p of seen)for(let item of reverse.get(p))seen.add(item)
+ seen.delete(n.path)
+ put('impact','Potential impact · '+left.length+' direct / '+seen.size+' total importers'+(seen.size?' — '+[...seen].join(', '):'')+ (Math.max(left.length,right.length)>6?' · Map shows six per side.':''))
+ let graph=$('graph')
+ graph.innerHTML='<svg viewBox="0 0 780 350"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6Z" fill="#79a5bf"/></marker></defs></svg>'
+ let svg=graph.firstChild
+ function draw(tag,attrs,parent=svg){
+ let el=document.createElementNS(svg.namespaceURI,tag)
+ for(let k in attrs)el.setAttribute(k,attrs[k])
+ parent.append(el);return el
+ }
+ function box(path,x,y,focus=false){
+ let g=draw('g',{tabindex:0,role:'button','aria-label':path})
+ draw('title',{},g).textContent=path
+ draw('rect',{x:x-100,y:y-20,width:200,height:40,rx:8,fill:focus?'#16443c':'#1b2636',stroke:focus?'#66e5bc':'#415572'},g)
+ draw('text',{x,y:y+5,fill:focus?'#79ffcf':'#deeafa','font-family':'monospace','font-size':13,'text-anchor':'middle'},g).textContent=path.length>23?'…'+path.slice(-22):path
+ g.onclick=()=>choose(nodes.find(a=>a.path===path))
+ g.onkeydown=e=>{if(e.key==='Enter')g.onclick()}
+ }
+ ;[left,right].forEach((arr,i)=>arr.slice(0,6).forEach((path,j,a)=>{
+ let y=175+54*(j-(a.length-1)/2)
+ draw('path',{d:i?'M490 175 C535 175 525 '+y+' 570 '+y:'M210 '+y+' C255 '+y+' 245 175 290 175',fill:'none',stroke:'#79a5bf','marker-end':'url(#arrow)'})
+ box(path,i?670:110,y)
+ }))
+ box(n.path,390,175,true)
+}
+function show(){
+ let s=current.symbols[$('symbol').value],start=s?.start||1,lines=current.code.split('\n').slice(start-1,s?.end)
+ excerpt=lines.join('\n')
+ put('path',current.path+' · L'+start+'–'+(start+lines.length-1))
+ put('summary',current.error||s?.doc|| (s?s.kind+' '+s.name:current.symbols.length+' symbols · '+(current.deps.join(', ')||'No internal imports resolved')))
+ put('source','')
+ lines.forEach((line,i)=>{let num=document.createElement('span');num.textContent=String(start+i).padStart(4)+'   ';$('source').append(num,line+'\n')})
+}
+$('ai').onclick=async()=>{
+ let code=excerpt;put('summary','Generating locally…')
+ try{let r=await api('explain',{code});if(code===excerpt)put('summary','AI · '+r.answer)}catch(e){if(code===excerpt)put('summary',e.message)}
+}
+$('semantic').onclick=async()=>{
+ let query=$('search').value,old=nodes
+ let pairs=nodes.flatMap(n=>n.symbols.map(s=>[n,s])).slice(0,80)
+ if(!query||!pairs.length)return
+ put('status','Ranking locally…')
+ try{
+ let r=await api('rank',{query,snippets:pairs.map(([n,s])=>n.code.split('\n').slice(s.start-1,s.end).join('\n').slice(0,700))})
+ if(old!==nodes)return
+ put('status','');put('list','')
+ r.scores.map((score,i)=>({score,i})).sort((a,b)=>b.score-a.score).slice(0,10).forEach(x=>entry(...pairs[x.i]))
+ }catch(e){put('status',e.message)}
+}
+$('symbol').onchange=show;$('search').oninput=list
+$('load').onsubmit=e=>{e.preventDefault();load($('url').value)}
+$('demo').onclick=()=>load()
+load()
+</script></html>
