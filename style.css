@@ -1,0 +1,63 @@
+* { box-sizing: border-box; }
+body {
+  max-width: 1120px;
+  margin: 36px auto;
+  padding: 0 24px;
+  background: #f7f8fb;
+  color: #182841;
+  font: 16px/1.5 "Segoe UI", sans-serif;
+}
+h1 { color: #224cb8; margin: 0; letter-spacing: -1px; }
+h2 { font-size: 19px; margin: 0; overflow-wrap: anywhere; }
+p { margin: 4px 0 14px; color: #526178; }
+form, .row { display: flex; gap: 10px; flex-wrap: wrap; }
+input, button, select {
+  font: inherit;
+  padding: 8px 12px;
+  border: 1px solid #c9d3e2;
+  border-radius: 6px;
+  background: white;
+  color: #224cb8;
+  max-width: 100%;
+}
+input { color: inherit; min-width: 0; }
+button { cursor: pointer; overflow-wrap: anywhere; }
+button:hover, .selected { background: #e6eeff; }
+#open, #current { background: #224cb8; color: white; }
+#url { flex: 1; }
+#message { color: #923f14; }
+main:not([hidden]) { display: grid; grid-template-columns: 265px 1fr; gap: 20px; }
+aside, article {
+  min-width: 0;
+  background: white;
+  border: 1px solid #dce2ec;
+  border-radius: 10px;
+  padding: 20px;
+}
+#results { margin-top: 12px; max-height: 500px; overflow: auto; }
+#results button { text-align: left; width: 100%; border: 0; }
+.graph {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  background: #f3f6fc;
+  padding: 16px;
+  margin-bottom: 20px;
+  border-radius: 8px;
+  text-align: center;
+}
+.graph div, #affected { max-height: 172px; overflow: auto; }
+.graph button { width: 100%; margin: 3px 0; }
+.graph span { font-size: 24px; }
+#current { padding: 10px; border-radius: 6px; overflow-wrap: anywhere; }
+#affected button { margin: 0 6px 6px 0; font-size: 14px; }
+.row { border-top: 1px solid #dde4ef; padding-top: 16px; margin-top: 18px; align-items: center; justify-content: space-between; }
+#location { font-size: 14px; overflow-wrap: anywhere; }
+pre { background: #17253a; color: #edf4ff; padding: 16px; border-radius: 6px; overflow: auto; max-height: 400px; font: 14px/1.6 Consolas, monospace; }
+@media (max-width: 760px) {
+  main:not([hidden]), .graph { grid-template-columns: 1fr; }
+  .graph span { transform: rotate(90deg); }
+  #results { max-height: 150px; }
+  #url { flex-basis: 100%; }
+}

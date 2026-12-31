@@ -33,3 +33,12 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 repository(url)
 
+
+class ImpactTests(unittest.TestCase):
+    def test_cycle_and_indirect_import(self):
+        from model import build_graph
+        files = {'a.py': 'import b', 'b.py': 'import a', 'c.py': 'import b'}
+        a, b, c = build_graph(analyze(files))
+        self.assertEqual(a['direct'], ['b.py'])
+        self.assertEqual(a['impact'], ['b.py', 'c.py'])
+        self.assertEqual(c['impact'], [])

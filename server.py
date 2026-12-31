@@ -1,7 +1,5 @@
 import json
-import os
 import sys
-import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -9,67 +7,74 @@ from urllib.error import HTTPError
 
 from analyze import analyze
 from fetch import repository, download
-from model import rank, explain
+from model import build_graph
 
 ROOT = Path(__file__).parent
 HOST = '127.0.0.1:8787'
-gate = threading.BoundedSemaphore(2)
+PAGES = {
+    '/': ('index.html', 'text/html'),
+    '/style.css': ('style.css', 'text/css'),
+    '/app.js': ('app.js', 'text/javascript'),
+}
 
 
 def project(url):
-    slug = repository(url)
-    files, skipped = download(slug)
-    return dict(slug=slug, nodes=analyze(files), skipped=skipped)
+    if url:
+        name = repository(url)
+        files, skipped = download(name)
+    else:
+        name = 'Repoverse demo'
+        files = {}
+        for path in sorted(ROOT.glob('*.py')):
+            files[path.name] = path.read_text(encoding='utf8')
+        skipped = 0
+
+    nodes = analyze(files)
+    return {'name': name, 'files': build_graph(nodes), 'skipped': skipped}
 
 
 class Handler(BaseHTTPRequestHandler):
-    def send(self, data, status=200, mime='application/json'):
-        body = json.dumps(data).encode() if mime == 'application/json' else data
+    def reply(self, body, content_type, status=200):
         self.send_response(status)
-        self.send_header('Content-Type', mime)
+        self.send_header('Content-Type', content_type + '; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
         self.send_header('X-Frame-Options', 'DENY')
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == '/':
-            return self.send((ROOT/'index.html').read_bytes(), mime='text/html; charset=utf-8')
-        self.send_error(404)
+        if self.path not in PAGES:
+            return self.send_error(404)
+        filename, content_type = PAGES[self.path]
+        self.reply((ROOT / filename).read_bytes(), content_type)
 
     def do_POST(self):
-        if (self.headers.get('Host') != HOST or self.headers.get('Origin') != 'http://' + HOST
-                or self.headers.get('Content-Type') != 'application/json'):
+        if self.path != '/scan':
+            return self.send_error(404)
+        if self.headers.get('Host') != HOST or self.headers.get('Origin') != 'http://' + HOST:
             return self.send_error(403)
+
         try:
-            size = int(self.headers['Content-Length'])
-            if not 0 < size <= 200000:
-                raise ValueError('Invalid request size')
-            data = json.loads(self.rfile.read(size))
-            with gate:
-                if self.path == '/scan':
-                    result = project(data['url'])
-                elif self.path == '/demo':
-                    files = {p.name:p.read_text(encoding='utf8') for p in ROOT.glob('*.py')}
-                    result = dict(slug='Repoverse / local demo', nodes=analyze(files), skipped=0)
-                elif self.path == '/explain':
-                    result = dict(answer=explain(data['code']))
-                elif self.path == '/rank':
-                    result = dict(scores=rank(data['query'], data['snippets']))
-                else:
-                    return self.send_error(404)
-                self.send(dict(result, ai=bool(os.getenv('REPOVERSE_MODEL'))))
-        except ValueError as exc:
-            self.send(dict(error=str(exc)), 400)
-        except HTTPError as exc:
-            self.send(dict(error=f'Upstream error {exc.code}. Check repository or model name.'), 400)
-        except Exception:
-            self.send(dict(error='Request failed. Check network or local model availability.'), 502)
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 <= size <= 512:
+                raise ValueError('Enter a shorter GitHub URL.')
+            url = self.rfile.read(size).decode().strip()
+            result = project(url)
+        except HTTPError:
+            return self.send_error_text('Check that the repository exists and is public.')
+        except ValueError as problem:
+            return self.send_error_text(str(problem))
+        except OSError:
+            return self.send_error_text('Could not reach GitHub. Try the offline demo.')
+        self.reply(json.dumps(result).encode(), 'application/json')
+
+    def send_error_text(self, message):
+        self.reply(message.encode(), 'text/plain', 400)
 
 
 if __name__ == '__main__':
     server = ThreadingHTTPServer(('127.0.0.1', 8787), Handler)
-    print('Repoverse at http://' + HOST)
+    print('Open http://' + HOST)
     if '--open' in sys.argv:
         webbrowser.open('http://' + HOST)
     server.serve_forever()
